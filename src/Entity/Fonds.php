@@ -17,97 +17,97 @@ class Fonds
     private ?int $id = null;
 
     #[ORM\Column(length: 50)]
-    private ?string $code = null;
+    private ?string $code = "RAS";
 
     #[ORM\Column(length: 255)]
-    private ?string $libelle = null;
+    private ?string $libelle = "RAS";
 
     #[ORM\Column(length: 255)]
-    private ?string $description = null;
+    private ?string $description = "RAS";
 
     #[ORM\Column(length: 255)]
-    private ?string $nature = null;
+    private ?string $nature = "RAS";
 
     #[ORM\Column(length: 255)]
-    private ?string $statut = null;
+    private ?string $statut = "RAS";
 
     #[ORM\Column(length: 100)]
-    private ?string $ordreAffichage = null;
+    private ?string $ordreAffichage = "RAS";
 
     #[ORM\Column]
-    private ?float $miseInitiale = null;
+    private ?float $miseInitiale = 0;
 
     #[ORM\Column(length: 50)]
-    private ?string $cleDroits = null;
+    private ?string $cleDroits = "RAS";
 
     #[ORM\Column(length: 100)]
-    private ?string $modeValorisation = null;
+    private ?string $modeValorisation = "RAS";
 
     #[ORM\Column]
-    private ?bool $seVend = null;
+    private ?bool $seVend = false;
 
     #[ORM\Column(length: 20)]
-    private ?string $dureeMax = null;
+    private ?string $dureeMax = "RAS";
 
     #[ORM\Column]
-    private ?float $miseAprix = null;
+    private ?float $miseAprix = 0;
 
     #[ORM\Column]
-    private ?float $tauxPlafondStatutaire = null;
+    private ?float $tauxPlafondStatutaire = 0;
 
     #[ORM\Column]
-    private ?float $plafondAchat = null;
+    private ?float $plafondAchat = 0;
 
     #[ORM\Column]
-    private ?bool $uniciteDette = null;
+    private ?bool $uniciteDette = false;
 
     #[ORM\Column(length: 100)]
-    private ?string $groupeAlternance = null;
+    private ?string $groupeAlternance = "RAS";
 
     #[ORM\Column(length: 100)]
-    private ?string $destInterets = null;
+    private ?string $destInterets = "RAS";
 
     #[ORM\Column]
-    private ?bool $fondsAutovente = null;
+    private ?string $fondsAutovente = "RAS";
 
     #[ORM\Column]
-    private ?float $forfaitDefaut = null;
+    private ?float $forfaitDefaut = 0;
 
     #[ORM\Column]
-    private ?int $randCascade = null;
+    private ?int $randCascade = 0;
 
     #[ORM\Column]
-    private ?float $chargesAvantVente = null;
+    private ?float $chargesAvantVente = 0;
 
     #[ORM\Column(length: 50)]
-    private ?string $transfertCloture = null;
+    private ?string $transfertCloture = "RAS";
 
     #[ORM\Column]
-    private ?float $seuilTresorerie = null;
+    private ?float $seuilTresorerie = 0;
 
     #[ORM\Column]
-    private ?float $seuilPlancher = null;
+    private ?float $seuilPlancher = 0;
 
     #[ORM\Column(length: 100)]
-    private ?string $objetsFinances = null;
+    private ?string $objetsFinances = "RAS";
 
     #[ORM\Column(length: 20)]
-    private ?string $rssExigee = null;
+    private ?string $rssExigee = "RAS";
 
     #[ORM\Column(length: 50)]
-    private ?string $fondsModele = null;
+    private ?string $fondsModele = "RAS";
 
     #[ORM\Column(length: 255)]
-    private ?string $resolutionCreation = null;
+    private ?string $resolutionCreation = "RAS";
 
     #[ORM\Column(type: Types::DATE_MUTABLE)]
     private ?\DateTime $dateOuverture = null;
 
     #[ORM\Column]
-    private ?float $soldeDisponible = null;
+    private ?float $soldeDisponible = 0;
 
     #[ORM\Column]
-    private ?float $encours = null;
+    private ?float $encours = 0;
 
     #[ORM\ManyToOne(inversedBy: 'fonds')]
     private ?User $user = null;
@@ -339,12 +339,12 @@ class Fonds
         return $this;
     }
 
-    public function isFondsAutovente(): ?bool
+    public function getFondsAutovente(): ?string
     {
         return $this->fondsAutovente;
     }
 
-    public function setFondsAutovente(bool $fondsAutovente): static
+    public function setFondsAutovente(string $fondsAutovente): static
     {
         $this->fondsAutovente = $fondsAutovente;
 

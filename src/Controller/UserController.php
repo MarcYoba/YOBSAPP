@@ -107,6 +107,8 @@ final class UserController extends AbstractController
         // Hachage sécurisé du mot de passe
         $hashedPassword = $passwordHasher->hashPassword($user, $password);
         $user->setPassword($hashedPassword);
+        $user->setIsActive(true);
+
 
         $entityManager->persist($user);
         $entityManager->flush();
