@@ -14,16 +14,21 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\HttpFoundation\Response;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Psr\Log\LoggerInterface;
 
 final class MembreController extends AbstractController
 {
-    #[Route('/api/membre', name: 'app_api_membre', methods: ['POST'])]
+    #[Route('/api/membres/create', name: 'app_api_membre', methods: ['POST'])]
     //#[IsGranted('ROLE_TRESORIER')]
     public function index(
         Request $request,
         EntityManagerInterface $em,
         FondsRepository $fondsRepository,
-        UserPasswordHasherInterface $passwordHasher): JsonResponse
+        UserPasswordHasherInterface $passwordHasher,
+        LoggerInterface $logger
+        ): JsonResponse
     {
         $data = json_decode($request->getContent(), true);
         if (!is_array($data)) {
@@ -47,7 +52,7 @@ final class MembreController extends AbstractController
         }
 
         try {
-            $dateEntree = new \DateTimeImmutable((string) $dateEntreeRaw);
+            $dateEntree = new \DateTime((string) $dateEntreeRaw);
         } catch (\Exception) {
             return $this->json([
                 'success' => false,
@@ -60,18 +65,18 @@ final class MembreController extends AbstractController
             : null;
             
         if ($email !== null) {
-            /** @var ?User $existingUser */
-            $existingUser = $em->getRepository(User::class)->findOneBy(['email' => $email]);
-            if ($existingUser instanceof User) {
-                if (in_array('ROLE_ADMIN', $existingUser->getRoles(), true)) {
-                    throw new \DomainException(
-                        'Un compte Administrateur/Développeur ne peut pas être rattaché à un membre.'
-                    );
-                }
-                throw new \DomainException(
-                    'Un compte utilisateur existe déjà avec cet e-mail.'
-                );
-            }
+            // /** @var ?User $existingUser */
+            // $existingUser = $em->getRepository(User::class)->findOneBy(['email' => $email]);
+            // if ($existingUser instanceof User) {
+            //     if (in_array('ROLE_ADMIN', $existingUser->getRoles(), true)) {
+            //         throw new \DomainException(
+            //             'Un compte Administrateur/Développeur ne peut pas être rattaché à un membre.'
+            //         );
+            //     }
+            //     throw new \DomainException(
+            //         'Un compte utilisateur existe déjà avec cet e-mail.'
+            //     );
+            // }
 
             /** @var ?Membre $existingMembre */
             $existingMembre = $em->getRepository(Membre::class)->findOneBy(['email' => $email]);
@@ -92,138 +97,182 @@ final class MembreController extends AbstractController
         }
 
         try {
-            $result = $em->wrapInTransaction(function () use (
-                $em,
-                $fondsRepository,
-                $passwordHasher,
-                $data,
-                $nom,
-                $prenom,
-                $telephone,
-                $email,
-                $pieceNumero,
-                $dateEntree
-            ): array {
-                $membre = new Membre();
-                $membre->setNom($nom);
-                $membre->setPrenom($prenom);
-                $membre->setTelephone($telephone);
-                $membre->setEmail($email);
-                $membre->setAdresse(isset($data['adresse']) ? trim((string) $data['adresse']) : null);
-                $membre->setPieceType((string) ($data['pieceType'] ?? 'CNI'));
-                $membre->setPieceNumero($pieceNumero);
-                $membre->setDateEntree($dateEntree);
-                $membre->setStatut('Candidat');
-                $membre->setPersonnePrevenirNom(isset($data['personnePrevenir']['nom']) ? trim((string) $data['personnePrevenir']['nom']) : null);
-                $membre->setPersonnePrevenirLien(isset($data['personnePrevenir']['lien']) ? trim((string) $data['personnePrevenir']['lien']) : null);
-                $membre->setPersonnePrevenirTel(isset($data['personnePrevenir']['telephone']) ? trim((string) $data['personnePrevenir']['telephone']) : null);
+        $result = $em->wrapInTransaction(function () use (
+            $em,
+            $fondsRepository,
+            $passwordHasher,
+            $data,
+            $nom,
+            $prenom,
+            $telephone,
+            $email,
+            $pieceNumero,
+            $dateEntree
+        ): array {
+            $membre = new Membre();
+            $membre->setNom($nom);
+            $membre->setPrenom($prenom);
+            $membre->setTelephone($telephone);
+            $membre->setEmail($email);
+            $membre->setAdresse(
+                isset($data['adresse']) && trim((string) $data['adresse']) !== ''
+                    ? trim((string) $data['adresse'])
+                    : null
+            );
+            $membre->setPieceType((string) ($data['pieceType'] ?? 'CNI'));
+            $membre->setPieceNumero($pieceNumero);
+            $membre->setDateEntree($dateEntree);
+            $membre->setDateSaisie(new \DateTime()); // Important si non nullable en base
+            $membre->setStatut('Candidat');
+            $membre->setPersonnePrevenirNom(
+                isset($data['personnePrevenir']['nom']) && trim((string) $data['personnePrevenir']['nom']) !== ''
+                    ? trim((string) $data['personnePrevenir']['nom'])
+                    : null
+            );
+            $membre->setPersonnePrevenirLien(
+                isset($data['personnePrevenir']['lien']) && trim((string) $data['personnePrevenir']['lien']) !== ''
+                    ? trim((string) $data['personnePrevenir']['lien'])
+                    : null
+            );
+            $membre->setPersonnePrevenirTel(
+                isset($data['personnePrevenir']['telephone']) && trim((string) $data['personnePrevenir']['telephone']) !== ''
+                    ? trim((string) $data['personnePrevenir']['telephone'])
+                    : null
+            );
 
-                $createdUser = null;
-                $temporaryPassword = null;
+            $createdUser = null;
+            $temporaryPassword = null;
 
-                if ($email !== null) {
-                    $existingUser = $em->getRepository(User::class)->findOneBy(['email' => $email]);
-                    if ($existingUser instanceof User) {
-                        throw new \DomainException('Un compte utilisateur existe déjà avec cet email.');
-                    }
-
-                    $user = new User();
-                    $user->setEmail($email);
-                    $user->setNomComplet(trim($prenom . ' ' . $nom));
-                    $user->setRoles(['ROLE_MEMBRE']);
-                    $temporaryPassword = bin2hex(random_bytes(6));
-                    $user->setPassword($passwordHasher->hashPassword($user, $temporaryPassword));
-
-                    $em->persist($user);
-                    $membre->setUtilisateur($user);
-                    $createdUser = $user;
+            if ($email !== null) {
+                $existingUser = $em->getRepository(User::class)->findOneBy(['email' => $email]);
+                if ($existingUser instanceof User) {
+                    throw new \DomainException('Un compte utilisateur existe déjà avec cet email.');
                 }
 
-                $em->persist($membre);
-
-                // 3. Fonds de solidarité (obligatoire)
-                $fsData = $data['fondsSolidarite'] ?? [];
-                $montantDuFs = (float) ($fsData['montantDu'] ?? 87500);
-                $modeReglementFs = (string) ($fsData['modeReglement'] ?? 'comptant');
-
-                $fondsFs = $fondsRepository->findOneBy(['code' => 'FS']);
-                if ($fondsFs !== null) {
-                    $adhesionFs = new AdhesionFonds();
-                    $adhesionFs->setMembre($membre);
-                    $adhesionFs->setFonds($fondsFs);
-                    $adhesionFs->setMontantDu($montantDuFs);
-                    $adhesionFs->setMontantVerse($modeReglementFs === 'comptant' ? $montantDuFs : 0.0);
-                    $adhesionFs->setStatut($modeReglementFs === 'comptant' ? 'A_JOUR' : 'EN_COURS_REGULARISATION');
-                    $em->persist($adhesionFs);
-
-                    if ($modeReglementFs === 'regularisation') {
-                        $delaiMois = max(1, (int) ($fsData['delaiMois'] ?? 3));
-                        $nbEcheances = max(1, (int) ($fsData['nbEcheances'] ?? 3));
-                        $montantEcheance = round($montantDuFs / $nbEcheances, 2);
-
-                        $plan = new PlanRegularisation();
-                        $plan->setMembre($membre);
-                        $plan->setFonds($fondsFs);
-                        $plan->setMontantDuFige($montantDuFs);
-                        $plan->setDateAdhesion($dateEntree);
-                        $plan->setDelaiMois($delaiMois);
-                        $plan->setDateLimite($dateEntree);
-                        $plan->setMontantVerse(0.0);
-                        $plan->setReliquat($montantDuFs);
-                        $plan->setStatut('EN_COURS');
-                        $em->persist($plan);
-
-                        for ($rang = 1; $rang <= $nbEcheances; $rang++) {
-                            $echeance = new EcheanceRegul();
-                            $echeance->setPlan($plan);
-                            $echeance->setRang($rang);
-                            $echeance->setDateReglement($dateEntree);
-                            $echeance->setMontant($montantEcheance);
-                            $echeance->setStatut('A_REGLER');
-                            $em->persist($echeance);
-                        }
-                    }
+                $existingMembre = $em->getRepository(Membre::class)->findOneBy(['email' => $email]);
+                if ($existingMembre instanceof Membre) {
+                    throw new \DomainException('Une fiche membre existe déjà avec cet email.');
                 }
 
-                // 4. Fonds d'investissement (optionnel)
-                $fiData = $data['fondsInvestissement'] ?? [];
-                if (!empty($fiData['adhesion'])) {
-                    $fondsFi = $fondsRepository->findOneBy(['code' => 'FI']);
-                    if ($fondsFi !== null) {
-                        $adhesionFi = new AdhesionFonds();
-                        $adhesionFi->setMembre($membre);
-                        //$adhesionFi->setFonds($fondsFi);
-                        $adhesionFi->setMontantDu((float) ($fiData['montantDu'] ?? 0));
-                        $adhesionFi->setMontantVerse(0.0);
-                        $adhesionFi->setMotifDerogation(
-                            isset($fiData['motifDerogation']) && trim((string) $fiData['motifDerogation']) !== ''
-                                ? trim((string) $fiData['motifDerogation'])
-                                : null
-                        );
-                        $adhesionFi->setStatut('EN_ATTENTE_VALIDATION');
-                        $em->persist($adhesionFi);
+                $user = new User();
+                $user->setEmail($email);
+                $user->setNomComplet(($prenom . ' ' . $nom));
+                $user->setRoles(['ROLE_MEMBRE']);
+                $temporaryPassword = "123456789";
+                $user->setPassword($passwordHasher->hashPassword($user, $temporaryPassword));
+               $user->setIsActive(true);
+
+                $em->persist($user);
+                $membre->setUtilisateur($user);
+                $createdUser = $user;
+            }
+
+           $em->persist($membre);
+
+            // 3. Fonds de solidarité (obligatoire)
+            $fsData = is_array($data['fondsSolidarite'] ?? null) ? $data['fondsSolidarite'] : [];
+            $montantDuFs = (float) ($fsData['montantDu'] ?? 87500);
+            $modeReglementFs = (string) ($fsData['modeReglement'] ?? 'comptant');
+
+            $fondsFs = $fondsRepository->findOneBy(['code' => 'FS']);
+            if ($fondsFs !== null) {
+                $adhesionFs = new AdhesionFonds();
+                $adhesionFs->setMembre($membre);
+                $adhesionFs->setFonds($fondsFs);
+                $adhesionFs->setMontantDu($montantDuFs);
+                $adhesionFs->setMontantVerse($modeReglementFs === 'comptant' ? $montantDuFs : 0.0);
+                $adhesionFs->setStatut($modeReglementFs === 'comptant' ? 'A_JOUR' : 'EN_COURS_REGULARISATION');
+                $adhesionFs->setDateMiseAjour(new \DateTime());
+                $em->persist($adhesionFs);
+
+                if ($modeReglementFs === 'regularisation') {
+                    $delaiMois = max(1, (int) ($fsData['delaiMois'] ?? 3));
+                    $nbEcheances = max(1, (int) ($fsData['nbEcheances'] ?? 3));
+                    $montantEcheance = round($montantDuFs / $nbEcheances, 2);
+
+                    $plan = new PlanRegularisation();
+                    $plan->setMembre($membre);
+                    $plan->setFonds($fondsFs);
+                    $plan->setMontantDuFige($montantDuFs);
+                    $plan->setDateAdhesion(new \DateTime($dateEntree->format('Y-m-d')));
+                    $plan->setDelaiMois($delaiMois);
+                    $plan->setDateLimite(new \DateTime($dateEntree->format('Y-m-d')));
+                    $plan->setMontantVerse(0.0);
+                    $plan->setReliquat($montantDuFs);
+                    $plan->setStatut('EN_COURS');
+                    $em->persist($plan);
+
+                    for ($rang = 1; $rang <= $nbEcheances; $rang++) {
+                        $echeance = new EcheanceRegul();
+                        $echeance->setPlan($plan);
+                        $echeance->setRang($rang);
+                        $echeance->setDateReglement(new \DateTime($dateEntree->format('Y-m-d')));
+                        $echeance->setMontant($montantEcheance);
+                        $echeance->setStatut('A_REGLER'); // Important si non nullable en base
+                        $em->persist($echeance);
                     }
                 }
+            }
 
-                $em->flush();
+            // 4. Fonds d'investissement (optionnel)
+            $fiData = is_array($data['fondsInvestissement'] ?? null) ? $data['fondsInvestissement'] : [];
+            if (!empty($fiData['adhesion'])) {
+                $fondsFi = $fondsRepository->findOneBy(['code' => 'FI']);
+                if ($fondsFi !== null) {
+                    $adhesionFi = new AdhesionFonds();
+                    $adhesionFi->setMembre($membre);
+                    $adhesionFi->setFonds($fondsFi);
+                    $adhesionFi->setMontantDu((float) ($fiData['montantDu'] ?? 0));
+                    $adhesionFi->setMontantVerse(0.0);
+                    $adhesionFi->setMotifDerogation(
+                        isset($fiData['motifDerogation']) && trim((string) $fiData['motifDerogation']) !== ''
+                            ? trim((string) $fiData['motifDerogation'])
+                            : null
+                    );
+                    $adhesionFi->setDateMiseAjour(new \DateTime());
+                    $adhesionFi->setStatut('EN_ATTENTE_VALIDATION');
+                    $em->persist($adhesionFi);
+                }
+            }
 
-                return [
-                    'membre' => $membre,
-                    'user' => $createdUser,
-                    'temporaryPassword' => $temporaryPassword,
-                ];
-            });
-        } catch (\DomainException $e) {
-            return $this->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-            ], JsonResponse::HTTP_CONFLICT);
-        } catch (\Throwable $e) {
-            return $this->json([
-                'success' => false,
-                'message' => 'Erreur lors de la création du membre.',
-            ], JsonResponse::HTTP_INTERNAL_SERVER_ERROR);
-        }
+            $em->flush();
+
+            return [
+                'membre' => $membre,
+                'user' => $createdUser,
+                'temporaryPassword' => $temporaryPassword,
+            ];
+
+            
+        });
+
+        // ... suite de votre réponse 201 ...
+
+    } catch (\DomainException $e) {
+        return $this->json([
+            'success' => false,
+            'message' => $e->getMessage(),
+        ], Response::HTTP_CONFLICT);
+    } catch (UniqueConstraintViolationException $e) {
+        $logger->warning('Conflit d\'unicité lors de la création du membre', [
+            'exception' => $e->getMessage(),
+        ]);
+
+        return $this->json([
+            'success' => false,
+            'message' => 'Un enregistrement avec ces informations existe déjà.',
+        ], Response::HTTP_CONFLICT);
+    } catch (\Throwable $e) {
+        $logger->error('Erreur lors de la création du membre', [
+            'exception' => $e->getMessage(),
+            'trace' => $e->getTraceAsString(),
+        ]);
+
+        return $this->json([
+            'success' => false,
+            'message' => 'Erreur lors de la création du membre.',
+        ], Response::HTTP_INTERNAL_SERVER_ERROR);
+    }
 
         /** @var Membre $membre */
         $membre = $result['membre'];

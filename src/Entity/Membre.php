@@ -20,16 +20,16 @@ class Membre
     private ?string $nom = null;
 
     #[ORM\Column(length: 100)]
-    private ?string $prenom = null;
+    private ?string $prenom = "Inconnu";
 
     #[ORM\Column(length: 100)]
-    private ?string $telephone = null;
+    private ?string $telephone = "0";
 
     #[ORM\Column(length: 180, nullable: true)]
     private ?string $email = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    private ?string $adresse = null;
+    private ?string $adresse = "Inconnu";
 
     #[ORM\Column(length: 50)]
     private ?string $pieceType = 'CNI';

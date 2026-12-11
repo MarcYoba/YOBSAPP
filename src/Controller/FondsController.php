@@ -235,24 +235,32 @@ final class FondsController extends AbstractController
         return $this->json($this->serializeFonds($clone), Response::HTTP_CREATED);
     }
 
-    #[Route('/{id}/update', name: 'update', requirements: ['id' => '\d+'], methods: ['PUT', 'PATCH'])]
-    public function update(int $id, Request $request): JsonResponse
+    #[Route('/{code}/update', name: 'update_by_code', methods: ['PUT', 'PATCH'])]
+    public function update(string $code, Request $request): JsonResponse
     {
-        $fonds = $this->fondsRepository->find($id);
-        if (!$fonds) {
-            return $this->json(['message' => 'Fonds introuvable.'], Response::HTTP_NOT_FOUND);
+        $user = $this->getUser();
+        if (!$user instanceof User) {
+            return $this->json(
+                ['message' => 'Utilisateur non authentifié.'],
+                Response::HTTP_UNAUTHORIZED
+            );
+        }
+
+        $normalizedCode = strtoupper(trim($code));
+        $fonds = $this->fondsRepository->findOneBy(['code' => $normalizedCode]);
+
+        if (!$fonds instanceof Fonds) {
+            return $this->json(
+                ['message' => sprintf('Aucun fonds trouvé avec le code "%s".', $normalizedCode)],
+                Response::HTTP_NOT_FOUND
+            );
         }
 
         $payload = $this->decodeJson($request);
-        if ($payload === null) {
-            return $this->json(['message' => 'Payload JSON invalide.'], Response::HTTP_BAD_REQUEST);
-        }
-
-        // RG-FND-16 : un fonds clôturé conserve son historique et ne peut plus être modifié librement
-        if ($fonds->getStatut() === 'Clôturé' && (($payload['statut'] ?? 'Clôturé') === 'Clôturé')) {
+        if (!is_array($payload)) {
             return $this->json(
-                ['message' => 'RG-FND-16 : un fonds clôturé est figé et conserve son historique.'],
-                Response::HTTP_UNPROCESSABLE_ENTITY
+                ['message' => 'Payload JSON invalide.'],
+                Response::HTTP_BAD_REQUEST
             );
         }
 
@@ -260,12 +268,22 @@ final class FondsController extends AbstractController
 
         $erreurRegle = $this->validerReglesFonds($fonds);
         if ($erreurRegle !== null) {
-            return $this->json(['message' => $erreurRegle], Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->json(
+                ['message' => $erreurRegle],
+                Response::HTTP_UNPROCESSABLE_ENTITY
+            );
         }
 
-        $this->entityManager->flush();
+        try {
+            $this->entityManager->flush();
+        } catch (\Throwable) {
+            return $this->json(
+                ['message' => 'Erreur lors de la mise à jour du fonds.'],
+                Response::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
 
-        return $this->json($this->serializeFonds($fonds));
+        return $this->json($this->serializeFonds($fonds), Response::HTTP_OK);
     }
 
     #[Route('/{id}/cloturer', name: 'close', requirements: ['id' => '\d+'], methods: ['POST'])]
