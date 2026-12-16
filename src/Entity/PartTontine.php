@@ -54,14 +54,14 @@ class PartTontine
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $createdAt;
 
-    // /** @var Collection<int, CotitulairePart> */
-    // #[ORM\OneToMany(mappedBy: 'partTontine', targetEntity: CotitulairePart::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
-    // private Collection $cotitulaires;
+    /** @var Collection<int, CotitulairePart> */
+    #[ORM\OneToMany(mappedBy: 'partTontine', targetEntity: CotitulairePart::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
+    private Collection $cotitulaires;
 
     public function __construct()
     {
         $this->createdAt = new \DateTimeImmutable();
-        // $this->cotitulaires = new ArrayCollection();
+        $this->cotitulaires = new ArrayCollection();
     }
 
     public function getMontantCotisationSeance(): string
@@ -114,16 +114,17 @@ class PartTontine
 
     public function getServieLe(): ?\DateTimeImmutable { return $this->servieLe; }
     public function getCreatedAt(): \DateTimeImmutable { return $this->createdAt; }
+    public function setCreatedAt(\DateTimeImmutable $createdAt): self { $this->createdAt = $createdAt; return $this; }
 
-    // /** @return Collection<int, CotitulairePart> */
-    // public function getCotitulaires(): Collection { return $this->cotitulaires; }
+    /** @return Collection<int, CotitulairePart> */
+    public function getCotitulaires(): Collection { return $this->cotitulaires; }
 
-    // public function addCotitulaire(CotitulairePart $cotitulaire): self
-    // {
-    //     if (!$this->cotitulaires->contains($cotitulaire)) {
-    //         $this->cotitulaires->add($cotitulaire);
-    //         $cotitulaire->setPartTontine($this);
-    //     }
-    //     return $this;
-    // }
+    public function addCotitulaire(CotitulairePart $cotitulaire): self
+    {
+        if (!$this->cotitulaires->contains($cotitulaire)) {
+            $this->cotitulaires->add($cotitulaire);
+            $cotitulaire->setPartTontine($this);
+        }
+        return $this;
+    }
 }

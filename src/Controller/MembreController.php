@@ -183,6 +183,7 @@ final class MembreController extends AbstractController
                 $adhesionFs->setMontantVerse($modeReglementFs === 'comptant' ? $montantDuFs : 0.0);
                 $adhesionFs->setStatut($modeReglementFs === 'comptant' ? 'A_JOUR' : 'EN_COURS_REGULARISATION');
                 $adhesionFs->setDateMiseAjour(new \DateTime());
+                $adhesionFs->setUser($user ?? null);
                 $em->persist($adhesionFs);
 
                 if ($modeReglementFs === 'regularisation') {

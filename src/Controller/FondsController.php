@@ -28,38 +28,115 @@ final class FondsController extends AbstractController
     ) {
     }
 
-    #[Route('/list', name: 'index', methods: ['GET'])]
+    #[Route('/liste', name: 'list', methods: ['GET'])]
     public function index(Request $request): JsonResponse
     {
-        $statut = $request->query->get('statut');
-        $recherche = trim((string) $request->query->get('q', ''));
+        try {
+            $statut = trim((string) $request->query->get('statut', ''));
+            $nature = trim((string) $request->query->get('nature', ''));
+            $search = mb_strtolower(trim((string) $request->query->get('q', '')));
 
-        $criteria = [];
-        if (is_string($statut) && $statut !== '' && $statut !== 'Tous') {
-            $criteria['statut'] = $statut;
+            $qb = $this->fondsRepository->createQueryBuilder('f')
+                ->orderBy('f.ordreAffichage', 'ASC')
+                ->addOrderBy('f.id', 'ASC');
+
+            if ($statut !== '') {
+                $qb->andWhere('f.statut = :statut')
+                   ->setParameter('statut', $statut);
+            }
+
+            if ($nature !== '') {
+                $qb->andWhere('f.nature = :nature')
+                   ->setParameter('nature', $nature);
+            }
+
+            /** @var Fonds[] $fondsList */
+            $fondsList = $qb->getQuery()->getResult();
+
+            if ($search !== '') {
+                $fondsList = array_values(array_filter(
+                    $fondsList,
+                    static function (Fonds $f) use ($search): bool {
+                        $code = mb_strtolower((string) ($f->getCode() ?? ''));
+                        $libelle = mb_strtolower((string) ($f->getLibelle() ?? ''));
+                        $description = mb_strtolower((string) ($f->getDescription() ?? ''));
+                        $natureVal = mb_strtolower((string) ($f->getNature() ?? ''));
+
+                        return str_contains($code, $search)
+                            || str_contains($libelle, $search)
+                            || str_contains($description, $search)
+                            || str_contains($natureVal, $search);
+                    }
+                ));
+            }
+
+            $data = array_map(static function (Fonds $f): array {
+                $getBool = static function (object $obj, array $methods): bool {
+                    foreach ($methods as $m) {
+                        if (method_exists($obj, $m)) {
+                            return (bool) $obj->$m();
+                        }
+                    }
+                    return false;
+                };
+
+                $getVal = static function (object $obj, array $methods, mixed $default = null): mixed {
+                    foreach ($methods as $m) {
+                        if (method_exists($obj, $m)) {
+                            return $obj->$m();
+                        }
+                    }
+                    return $default;
+                };
+
+                $dateOuverture = $getVal($f, ['getDateOuverture']);
+                if ($dateOuverture instanceof \DateTimeInterface) {
+                    $dateOuverture = $dateOuverture->format(\DateTimeInterface::ATOM);
+                }
+
+                return [
+                    'id' => $f->getId(),
+                    'code' => $getVal($f, ['getCode']),
+                    'libelle' => $getVal($f, ['getLibelle']),
+                    'description' => $getVal($f, ['getDescription']),
+                    'nature' => $getVal($f, ['getNature']),
+                    'statut' => $getVal($f, ['getStatut']),
+                    'ordreAffichage' => $getVal($f, ['getOrdreAffichage'], 0),
+                    'miseInitiale' => (float) ($getVal($f, ['getMiseInitiale'], 0) ?? 0),
+                    'cleDroits' => $getVal($f, ['getCleDroits']),
+                    'modeValorisation' => $getVal($f, ['getModeValorisation']),
+                    'seVend' => $getBool($f, ['isSeVend', 'getSeVend']),
+                    'dureeMax' => $getVal($f, ['getDureeMax']),
+                    'miseAprix' => (float) ($getVal($f, ['getMiseAprix'], 0) ?? 0),
+                    'tauxPlafondStatutaire' => (float) ($getVal($f, ['getTauxPlafondStatutaire'], 0) ?? 0),
+                    'plafondAchat' => (float) ($getVal($f, ['getPlafondAchat'], 0) ?? 0),
+                    'uniciteDette' => $getBool($f, ['isUniciteDette', 'getUniciteDette']),
+                    'groupeAlternance' => $getVal($f, ['getGroupeAlternance']),
+                    'destInterets' => $getVal($f, ['getDestInterets']),
+                    'fondsAutovente' => $getBool($f, ['isFondsAutovente', 'getFondsAutovente']),
+                    'forfaitDefaut' => (float) ($getVal($f, ['getForfaitDefaut'], 0) ?? 0),
+                    'randCascade' => $getVal($f, ['getRandCascade']),
+                    'chargesAvantVente' => (float) ($getVal($f, ['getChargesAvantVente'], 0) ?? 0),
+                    'transfertCloture' => $getVal($f, ['getTransfertCloture']),
+                    'seuilTresorerie' => (float) ($getVal($f, ['getSeuilTresorerie'], 0) ?? 0),
+                    'seuilPlancher' => (float) ($getVal($f, ['getSeuilPlancher'], 0) ?? 0),
+                    'objetsFinances' => $getVal($f, ['getObjetsFinances']),
+                    'rssExigee' => $getBool($f, ['isRssExigee', 'getRssExigee']),
+                    'fondsModele' => $getVal($f, ['getFondsModele']),
+                    'resolutionCreation' => $getVal($f, ['getResolutionCreation']),
+                    'dateOuverture' => $dateOuverture,
+                    'soldeDisponible' => (float) ($getVal($f, ['getSoldeDisponible'], 0) ?? 0),
+                    'encours' => (float) ($getVal($f, ['getEncours'], 0) ?? 0),
+                ];
+            }, $fondsList);
+
+            return $this->json($data);
+        } catch (\Throwable $e) {
+            return $this->json([
+                'error' => $e->getMessage(),
+                'type' => $e::class,
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
-
-        $fondsList = $this->fondsRepository->findBy(
-            $criteria,
-            ['ordreAffichage' => 'ASC', 'id' => 'ASC']
-        );
-
-        if ($recherche !== '') {
-            $needle = mb_strtolower($recherche);
-            $fondsList = array_values(array_filter($fondsList, static function (Fonds $fonds) use ($needle): bool {
-                $code = mb_strtolower((string) $fonds->getCode());
-                $libelle = mb_strtolower((string) $fonds->getLibelle());
-                $nature = mb_strtolower((string) $fonds->getNature());
-
-                return str_contains($code, $needle)
-                    || str_contains($libelle, $needle)
-                    || str_contains($nature, $needle);
-            }));
-        }
-
-        return $this->json([
-            'items' => array_map([$this, 'serializeFonds'], $fondsList),
-        ]);
     }
 
     #[Route('/check-code/{code}', name: 'api_fonds_check_code', methods: ['GET'])]
@@ -87,15 +164,19 @@ final class FondsController extends AbstractController
         
     }
 
-    #[Route('/{id}/show', name: 'show', requirements: ['id' => '\d+'], methods: ['GET'])]
-    public function show(int $id): JsonResponse
+    #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]
+    public function show(Fonds $fonds): JsonResponse
     {
-        $fonds = $this->fondsRepository->find($id);
-        if (!$fonds) {
-            return $this->json(['message' => 'Fonds introuvable.'], Response::HTTP_NOT_FOUND);
-        }
-
-        return $this->json($this->serializeFonds($fonds));
+        return $this->json([
+            'id' => $fonds->getId(),
+            'code' => $fonds->getCode(),
+            'libelle' => $fonds->getLibelle(),
+            'description' => $fonds->getDescription(),
+            'nature' => $fonds->getNature(),
+            'statut' => $fonds->getStatut(),
+            'soldeDisponible' => (float) ($fonds->getSoldeDisponible() ?? 0),
+            'encours' => (float) ($fonds->getEncours() ?? 0),
+        ]);
     }
 
     #[Route('/create', name: 'create', methods: ['POST'])]
